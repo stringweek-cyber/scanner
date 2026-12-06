@@ -7,7 +7,6 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f5f6f8">
-<meta name="apple-mobile-web-app-capable" content="yes">
 <title>로컬스캐너</title>
 <style>
   :root{
@@ -92,6 +91,12 @@
   .sheet p{margin:0 0 18px; font-size:14.5px; color:var(--sub); line-height:1.55}
   .sheet .primary{width:100%; margin-bottom:8px}
   .sheet .linkbtn{width:100%; padding:12px; font-size:15px; color:var(--sub)}
+  .savepv{display:flex; gap:10px; overflow-x:auto; margin:0 0 16px; padding-bottom:4px; justify-content:center}
+  .pvitem{flex:none; width:96px; display:flex; flex-direction:column; align-items:center; gap:6px; color:var(--text); text-decoration:none;
+    font-size:11.5px; word-break:break-all}
+  .pvitem img{width:96px; height:124px; object-fit:contain; background:#eef0f3; border:1px solid var(--line); border-radius:8px}
+  .pvitem .ic{width:72px; height:96px; padding:14px; color:var(--accent); background:#eef5ff; border-radius:10px; stroke-width:1.4}
+  .pvitem span{max-width:96px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .inappbar{position:absolute; top:calc(12px + env(safe-area-inset-top)); left:12px; right:12px; background:#fff4e5; color:#8a4b00;
     border:1px solid #ffd8a8; border-radius:12px; padding:10px 12px; font-size:13.5px; display:flex; align-items:center; gap:10px; text-align:left}
   .inappbar button{flex:none; background:#8a4b00; color:#fff; border-radius:8px; padding:7px 10px; font-size:13px; font-weight:600}
@@ -201,6 +206,15 @@
 <input type="file" id="inRetake" accept="image/*" capture="environment" hidden>
 <div id="busy"><div class="spin"></div><div id="busyText">처리 중…</div></div>
 <div id="toast"></div>
+<div class="modal" id="saveModal">
+  <div class="sheet">
+    <h3 id="saveTitle">저장 준비 완료</h3>
+    <p id="saveDesc"></p>
+    <div id="savePreview" class="savepv"></div>
+    <button class="primary" id="saveShare"><svg class="ic"><use href="#i-download"/></svg>공유 / 파일로 저장</button>
+    <button class="linkbtn" id="saveClose">닫기</button>
+  </div>
+</div>
 <div class="modal" id="inappModal">
   <div class="sheet">
     <h3>여기서는 저장할 수 없어요</h3>
@@ -888,13 +902,33 @@ function download(blob, name) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
-async function shareOrDownload(files) {
-  // 모바일: 공유 시트(카톡·파일 앱 저장 등 — 기기 안에서 처리), 그 외: 다운로드
-  if (navigator.canShare && files.length && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-    try { if (navigator.canShare({ files })) { await navigator.share({ files }); return; } }
-    catch (e) { if (e.name === 'AbortError') return; }
-  }
-  for (const f of files) { download(f, f.name); await sleep(400); }
+const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+let saveFiles = [], saveURLs = [];
+function shareOrDownload(files, title) {
+  if (!IS_MOBILE) { files.forEach((f, i) => setTimeout(() => download(f, f.name), i * 400)); return; }
+  // 모바일(특히 홈 화면 앱 모드): 파일을 먼저 만든 뒤, 사용자가 버튼을 직접 눌러 저장하게 함
+  closeSave();
+  saveFiles = files;
+  $('#saveTitle').textContent = title;
+  const canShare = !!(navigator.canShare && (() => { try { return navigator.canShare({ files }); } catch { return false; } })());
+  $('#saveShare').hidden = !canShare;
+  const pv = $('#savePreview'); pv.innerHTML = '';
+  files.forEach(f => {
+    const u = URL.createObjectURL(f); saveURLs.push(u);
+    const a = document.createElement('a'); a.href = u; a.download = f.name; a.className = 'pvitem';
+    if (f.type.startsWith('image/')) a.innerHTML = `<img src="${u}" alt="">`;
+    else a.innerHTML = `<svg class="ic"><use href="#i-file"/></svg>`;
+    a.insertAdjacentHTML('beforeend', `<span>${f.name.replace(/[<>&]/g, '')}</span>`);
+    pv.appendChild(a);
+  });
+  $('#saveDesc').textContent = files[0].type.startsWith('image/')
+    ? '사진을 누르면 기기에 저장돼요. 길게 눌러 "이미지 저장"을 골라도 돼요.'
+    : '아래 파일을 누르면 기기에 저장돼요.';
+  $('#saveModal').classList.add('on');
+}
+function closeSave() {
+  $('#saveModal').classList.remove('on');
+  saveURLs.forEach(u => setTimeout(() => URL.revokeObjectURL(u), 60000)); saveURLs = []; saveFiles = [];
 }
 
 /* ---------------- 앱 내 브라우저(카톡 등) 대응 ---------------- */
@@ -972,6 +1006,10 @@ function bind() {
   $('#rRight').onclick = () => movePage(1);
   $('#rDelete').onclick = async () => { const left = await deleteCurrent(); if (left === 0) { show('home'); refreshHome(); } else if (left) showReviewPage(); };
   $('#inappOpen').onclick = openExternal;
+  $('#saveShare').onclick = () => {   // 버튼 누른 직후 바로 공유 호출 (지연 없이)
+    navigator.share({ files: saveFiles }).catch(e => { if (e.name !== 'AbortError') toast('공유가 안 돼요. 위 파일을 눌러 저장해 주세요'); });
+  };
+  $('#saveClose').onclick = closeSave;
   $('#modalOpen').onclick = openExternal;
   $('#modalClose').onclick = () => $('#inappModal').classList.remove('on');
   $('#docName').onchange = e => { st.settings.docName = e.target.value; saveSettings(); };
@@ -982,14 +1020,14 @@ function bind() {
     try {
       const blob = await buildPdf(st.pages, st.settings.pdf);
       const file = new File([blob], cleanName($('#docName').value) + '.pdf', { type: 'application/pdf' });
-      busy(false); await shareOrDownload([file]);
+      busy(false); shareOrDownload([file], 'PDF 준비 완료');
     } catch (e) { console.error(e); busy(false); toast('PDF를 만들지 못했어요'); }
   };
   $('#saveImg').onclick = async () => {
     if (blockInApp()) return;
     const base = cleanName($('#docName').value);
     const files = st.pages.map((p, i) => new File([p.out], st.pages.length > 1 ? `${base}_${String(i + 1).padStart(2, '0')}.jpg` : `${base}.jpg`, { type: 'image/jpeg' }));
-    await shareOrDownload(files);
+    shareOrDownload(files, files.length > 1 ? `이미지 ${files.length}장 준비 완료` : '이미지 준비 완료');
   };
 
   // 데스크톱: 끌어다 놓기
