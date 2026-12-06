@@ -907,9 +907,18 @@ function download(blob, name) {
 }
 const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 let saveFiles = [], saveURLs = [];
-function shareOrDownload(files, title) {
+async function shareOrDownload(files, title) {
   if (!IS_MOBILE) { files.forEach((f, i) => setTimeout(() => download(f, f.name), i * 400)); return; }
-  // 모바일(특히 홈 화면 앱 모드): 파일을 먼저 만든 뒤, 사용자가 버튼을 직접 눌러 저장하게 함
+  // 모바일: 바로 공유 창 열기
+  let ok = false;
+  try { ok = !!(navigator.canShare && navigator.canShare({ files })); } catch {}
+  if (ok) {
+    try { await navigator.share({ files }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }   // 사용자가 공유 창을 닫은 경우
+  }
+  showSaveSheet(files, title);   // 공유가 안 될 때만 직접 저장 창
+}
+function showSaveSheet(files, title) {
   closeSave();
   saveFiles = files;
   $('#saveTitle').textContent = title;
