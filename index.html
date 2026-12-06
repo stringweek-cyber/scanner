@@ -84,6 +84,17 @@
   #toast{position:fixed; left:50%; bottom:110px; transform:translateX(-50%); background:#333; color:#fff; padding:10px 16px; border-radius:20px;
     font-size:14px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:60; white-space:nowrap}
   #toast.on{opacity:1}
+  .modal{position:fixed; inset:0; background:#0007; display:none; align-items:flex-end; justify-content:center; z-index:70; padding:16px}
+  .modal.on{display:flex}
+  .sheet{background:#fff; color:var(--text); width:min(440px,100%); border-radius:18px; padding:22px 20px 16px; text-align:center;
+    margin-bottom:env(safe-area-inset-bottom)}
+  .sheet h3{margin:0 0 8px; font-size:18px}
+  .sheet p{margin:0 0 18px; font-size:14.5px; color:var(--sub); line-height:1.55}
+  .sheet .primary{width:100%; margin-bottom:8px}
+  .sheet .linkbtn{width:100%; padding:12px; font-size:15px; color:var(--sub)}
+  .inappbar{position:absolute; top:calc(12px + env(safe-area-inset-top)); left:12px; right:12px; background:#fff4e5; color:#8a4b00;
+    border:1px solid #ffd8a8; border-radius:12px; padding:10px 12px; font-size:13.5px; display:flex; align-items:center; gap:10px; text-align:left}
+  .inappbar button{flex:none; background:#8a4b00; color:#fff; border-radius:8px; padding:7px 10px; font-size:13px; font-weight:600}
   #dropHint{position:fixed; inset:0; border:4px dashed var(--accent); background:#0a84ff22; display:none; z-index:40; place-items:center; font-size:22px}
 </style>
 </head>
@@ -111,6 +122,7 @@
 
 <!-- 홈 -->
 <section id="home" class="screen on">
+  <div class="inappbar" id="inappBar" hidden><span style="flex:1">앱 안의 브라우저에서는 파일 저장이 안 될 수 있어요.</span><button id="inappOpen">외부 브라우저로 열기</button></div>
   <div class="logo"><svg class="ic"><use href="#i-auto"/></svg></div>
   <h1>로컬스캐너</h1>
   <div style="height:14px"></div>
@@ -189,6 +201,15 @@
 <input type="file" id="inRetake" accept="image/*" capture="environment" hidden>
 <div id="busy"><div class="spin"></div><div id="busyText">처리 중…</div></div>
 <div id="toast"></div>
+<div class="modal" id="inappModal">
+  <div class="sheet">
+    <h3>여기서는 저장할 수 없어요</h3>
+    <p>카카오톡 같은 앱 안의 브라우저는 파일 저장을 지원하지 않아요.<br>크롬이나 사파리에서 열어 주세요.<br>
+      <b>※ 지금 찍은 사진은 옮겨지지 않으니, 새 브라우저에서 다시 찍어야 해요.</b></p>
+    <button class="primary" id="modalOpen">외부 브라우저로 열기</button>
+    <button class="linkbtn" id="modalClose">닫기</button>
+  </div>
+</div>
 <div id="dropHint">여기에 사진을 놓으세요</div>
 
 <script>
@@ -876,6 +897,19 @@ async function shareOrDownload(files) {
   for (const f of files) { download(f, f.name); await sleep(400); }
 }
 
+/* ---------------- 앱 내 브라우저(카톡 등) 대응 ---------------- */
+const UA = navigator.userAgent;
+const IS_KAKAO = /KAKAOTALK/i.test(UA);
+const IN_APP = IS_KAKAO || /NAVER\(inapp|Instagram|FBAN|FBAV|FB_IAB|Line\/|DaumApps|everytimeApp|BAND\/|; wv\)/i.test(UA);
+function openExternal() {
+  const url = location.href;
+  if (IS_KAKAO) { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(url); return; }
+  if (/Line\//i.test(UA)) { location.href = url + (url.includes('?') ? '&' : '?') + 'openExternalBrowser=1'; return; }
+  if (/Android/i.test(UA)) { location.href = 'intent://' + url.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;end'; return; }
+  toast('오른쪽 위 메뉴에서 "Safari로 열기"를 눌러 주세요');
+}
+function blockInApp() { if (!IN_APP) return false; $('#inappModal').classList.add('on'); return true; }
+
 /* =====================================================================
    홈 / 초기화
    ===================================================================== */
@@ -937,9 +971,13 @@ function bind() {
   $('#rLeft').onclick = () => movePage(-1);
   $('#rRight').onclick = () => movePage(1);
   $('#rDelete').onclick = async () => { const left = await deleteCurrent(); if (left === 0) { show('home'); refreshHome(); } else if (left) showReviewPage(); };
+  $('#inappOpen').onclick = openExternal;
+  $('#modalOpen').onclick = openExternal;
+  $('#modalClose').onclick = () => $('#inappModal').classList.remove('on');
   $('#docName').onchange = e => { st.settings.docName = e.target.value; saveSettings(); };
   $('#pdfMode').onchange = e => { st.settings.pdf = e.target.value; saveSettings(); };
   $('#savePdf').onclick = async () => {
+    if (blockInApp()) return;
     busy(true, 'PDF 만드는 중…'); await paint();
     try {
       const blob = await buildPdf(st.pages, st.settings.pdf);
@@ -948,6 +986,7 @@ function bind() {
     } catch (e) { console.error(e); busy(false); toast('PDF를 만들지 못했어요'); }
   };
   $('#saveImg').onclick = async () => {
+    if (blockInApp()) return;
     const base = cleanName($('#docName').value);
     const files = st.pages.map((p, i) => new File([p.out], st.pages.length > 1 ? `${base}_${String(i + 1).padStart(2, '0')}.jpg` : `${base}.jpg`, { type: 'image/jpeg' }));
     await shareOrDownload(files);
@@ -973,6 +1012,13 @@ function bind() {
     toast('이 브라우저에서는 저장소를 쓸 수 없어요 (시크릿 모드?)');
   }
   refreshHome();
+  if (IN_APP) {
+    $('#inappBar').hidden = false;
+    if (IS_KAKAO && !st.pages.length && !sessionStorage.getItem('localscan.ext')) {
+      try { sessionStorage.setItem('localscan.ext', '1'); } catch {}
+      openExternal();   // 카톡에서 처음 열면 바로 외부 브라우저로
+    }
+  }
 })();
 </script>
 </body>
