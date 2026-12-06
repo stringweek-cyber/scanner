@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- 외부로 나가는 모든 요청 차단: 사진은 절대 서버로 전송되지 않음 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f5f6f8">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>로컬스캐너</title>
 <style>
   :root{
@@ -127,7 +130,7 @@
 
 <!-- 홈 -->
 <section id="home" class="screen on">
-  <div class="inappbar" id="inappBar" hidden><span style="flex:1">앱 안의 브라우저에서는 파일 저장이 안 될 수 있어요.</span><button id="inappOpen">외부 브라우저로 열기</button></div>
+  <div class="inappbar" id="inappBar" hidden><span style="flex:1">이 앱 안에서는 파일 저장이 안 돼요. 크롬에서 열어 주세요.</span><button id="inappOpen">크롬으로 열기</button></div>
   <div class="logo"><svg class="ic"><use href="#i-auto"/></svg></div>
   <h1>로컬스캐너</h1>
   <div style="height:14px"></div>
@@ -218,9 +221,9 @@
 <div class="modal" id="inappModal">
   <div class="sheet">
     <h3>여기서는 저장할 수 없어요</h3>
-    <p>카카오톡 같은 앱 안의 브라우저는 파일 저장을 지원하지 않아요.<br>크롬이나 사파리에서 열어 주세요.<br>
+    <p>카카오톡이나 Hermit 같은 앱 안의 화면은 파일 저장을 지원하지 않아요.<br>크롬에서 열고, 크롬 메뉴의 <b>홈 화면에 추가</b>로 아이콘을 만들어 쓰세요.<br>
       <b>※ 지금 찍은 사진은 옮겨지지 않으니, 새 브라우저에서 다시 찍어야 해요.</b></p>
-    <button class="primary" id="modalOpen">외부 브라우저로 열기</button>
+    <button class="primary" id="modalOpen">크롬으로 열기</button>
     <button class="linkbtn" id="modalClose">닫기</button>
   </div>
 </div>
@@ -934,7 +937,9 @@ function closeSave() {
 /* ---------------- 앱 내 브라우저(카톡 등) 대응 ---------------- */
 const UA = navigator.userAgent;
 const IS_KAKAO = /KAKAOTALK/i.test(UA);
-const IN_APP = IS_KAKAO || /NAVER\(inapp|Instagram|FBAN|FBAV|FB_IAB|Line\/|DaumApps|everytimeApp|BAND\/|; wv\)/i.test(UA);
+// 크롬 안드로이드에는 navigator.share가 있고, Hermit 같은 WebView 앱에는 없음
+const IS_WEBVIEW = /Android/i.test(UA) && (/; wv\)/.test(UA) || !('share' in navigator));
+const IN_APP = IS_KAKAO || IS_WEBVIEW || /NAVER\(inapp|Instagram|FBAN|FBAV|FB_IAB|Line\/|DaumApps|everytimeApp|BAND\//i.test(UA);
 function openExternal() {
   const url = location.href;
   if (IS_KAKAO) { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(url); return; }
